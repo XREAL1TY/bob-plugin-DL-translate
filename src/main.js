@@ -1,9 +1,7 @@
 const TRANSLATE_URL = 'https://oneshot-free.www.deepl.com/v1/translate';
 // The endpoint counts UTF-16 code units, as JavaScript string.length does.
 const MAX_TEXT_LENGTH = 1500;
-const MIN_REQUEST_INTERVAL_MS = 1000;
-const DEFAULT_COOLDOWN_MS = 30000;
-let nextRequestAt = 0;
+let lastRequestAt = -Infinity;
 let cooldownUntil = 0;
 let requestQueue = Promise.resolve();
 
@@ -47,6 +45,13 @@ function headerValue(headers, name) {
     return Object.entries(headers ?? {}).find(([key]) => key.toLowerCase() === name)?.[1];
 }
 
+function optionMilliseconds(value, { fallback, min, max }) {
+    const text = String(value ?? '').trim();
+    const seconds = Number(text);
+    const clamped = text && Number.isFinite(seconds) ? Math.min(max, Math.max(min, seconds)) : fallback;
+    return Math.round(clamped * 1000);
+}
+
 function cooldownSeconds() {
     return Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
 }
@@ -54,7 +59,7 @@ function cooldownSeconds() {
 function startCooldown(headers) {
     const now = Date.now();
     const value = String(headerValue(headers, 'retry-after') ?? '').trim();
-    let delay = DEFAULT_COOLDOWN_MS;
+    let delay = optionMilliseconds($option.fallbackCooldownSeconds, { fallback: 30, min: 1, max: 3600 });
     if (/^\d+$/.test(value)) {
         const milliseconds = Number(value) * 1000;
         if (Number.isSafeInteger(now + milliseconds)) delay = milliseconds;
@@ -229,7 +234,8 @@ function queuedTranslation(text, source, target, cancelSignal, isCancelled) {
         const seconds = cooldownSeconds();
         if (seconds > 0) return errorResult('network', `DL 正在限流冷却，请在 ${seconds} 秒后重试。`);
 
-        const delay = Math.min(nextRequestAt - Date.now(), MIN_REQUEST_INTERVAL_MS);
+        const interval = optionMilliseconds($option.requestIntervalSeconds, { fallback: 1, min: 0, max: 10 });
+        const delay = Math.min(lastRequestAt + interval - Date.now(), interval);
         if (delay > 0) {
             await new Promise(resolve => $timer.schedule({
                 interval: delay / 1000,
@@ -238,7 +244,7 @@ function queuedTranslation(text, source, target, cancelSignal, isCancelled) {
             }));
         }
         if (isCancelled()) return;
-        nextRequestAt = Date.now() + MIN_REQUEST_INTERVAL_MS;
+        lastRequestAt = Date.now();
         return requestTranslation(text, source, target, cancelSignal);
     }).catch(requestError);
     requestQueue = pending.then(() => {}, () => {});

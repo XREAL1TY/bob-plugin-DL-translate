@@ -1,6 +1,6 @@
 {
   "identifier": "xr.bob.dl.noapikey",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "category": "translate",
   "name": "DL Translate",
   "summary": "无需 API 密钥，直接在 Bob 中显示 DL 译文。",
@@ -14,6 +14,20 @@
       "title": "每段最大长度",
       "defaultValue": "1500",
       "desc": "填写 2 到 1500 的整数，按 UTF-16 代码单元计数。"
+    },
+    {
+      "identifier": "requestIntervalSeconds",
+      "type": "text",
+      "title": "请求间隔（秒）",
+      "defaultValue": "1",
+      "desc": "填写 0 到 10，可用小数。设为 0 时，请求仍逐个发送，但不额外等待。"
+    },
+    {
+      "identifier": "fallbackCooldownSeconds",
+      "type": "text",
+      "title": "默认冷却时间（秒）",
+      "defaultValue": "30",
+      "desc": "填写 1 到 3600。收到 429 或 529 且没有有效的 Retry-After 时使用。"
     }
   ]
 }

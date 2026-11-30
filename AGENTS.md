@@ -6,7 +6,7 @@
 - Keep the plugin `identifier` stable across releases unless a change is requested.
 - Use `DL` in user-facing text. Keep `README.md` and `README_CN.md` in sync when behavior or installation changes.
 - Keep `maxChunkLength` between 2 and 1,500 UTF-16 code units, defaulting to 1,500. Prefer sentence boundaries, keep surrogate pairs intact, and preserve whitespace at split points.
-- Send one request at a time per plugin instance and space request starts at least one second apart. For `429` and `529`, honor `Retry-After` or use a 30-second cooldown. Stop pending chunks on cancellation.
+- Send one request at a time per plugin instance. `requestIntervalSeconds` spaces request starts and defaults to 1. For `429` and `529`, honor `Retry-After` or use `fallbackCooldownSeconds`, which defaults to 30. Stop pending chunks on cancellation.
 
 ## Build and release
 

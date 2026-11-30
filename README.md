@@ -16,7 +16,7 @@ Translate selected or typed text with DL directly in Bob. The plugin requires Bo
 
 Set **每段最大长度** in the DL Translate service settings to choose a split length from 2 to 1,500 UTF-16 code units. The default is 1,500. Longer text is split at sentence boundaries when possible and joined while preserving line breaks at the split points.
 
-Each plugin instance sends one request at a time and leaves at least one second between request starts. After a `429` or `529`, it pauses new requests for the server's `Retry-After` duration or 30 seconds if none is provided.
+Each plugin instance sends one request at a time. In the service settings, **请求间隔（秒）** sets the minimum time between request starts, from 0 to 10 seconds (default 1). At 0, the plugin sends requests in order with no extra wait. **默认冷却时间（秒）** sets the wait after a `429` or `529` when the server supplies no valid `Retry-After`, from 1 to 3,600 seconds (default 30).
 
 The plugin uses DL's `oneshot-free` endpoint, which is outside the public developer API and may change. Errors show the HTTP status and DL error code when available. The plugin distinguishes rate limits from exhausted quotas.
 
