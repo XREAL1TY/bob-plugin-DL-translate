@@ -2,6 +2,14 @@
   "identifier": "xr.bob.dl.noapikey",
   "versions": [
     {
+      "version": "0.1.10",
+      "desc": "支持在服务设置中自定义请求间隔和默认冷却时间。",
+      "sha256": "da7b08d9f5ee19daf8834069a924013e3c78d467498b6380b5faa8989b8cea96",
+      "url": "https://github.com/XREAL1TY/bob-plugin-DL-translate/releases/download/v0.1.10/dl-translate-0.1.10.bobplugin",
+      "minBobVersion": "1.21.0",
+      "timestamp": 1796039738000
+    },
+    {
       "version": "0.1.9",
       "desc": "加入请求流量控制和限流冷却，支持自定义每段长度（最高 1500）。",
       "sha256": "c3ba5ee241cdf4e902216b07ceca3820d943e19398e30065ab740b906eb96957",
