@@ -1,6 +1,11 @@
 const TRANSLATE_URL = 'https://oneshot-free.www.deepl.com/v1/translate';
 // The endpoint counts UTF-16 code units, as JavaScript string.length does.
 const MAX_TEXT_LENGTH = 1500;
+const MIN_REQUEST_INTERVAL_MS = 1000;
+const DEFAULT_COOLDOWN_MS = 30000;
+let nextRequestAt = 0;
+let cooldownUntil = 0;
+let requestQueue = Promise.resolve();
 
 const LANGUAGES = [
     'ar', 'bg', 'cs', 'da', 'de', 'el', 'en', 'es', 'et', 'fi', 'fr', 'hu',
@@ -38,6 +43,29 @@ function errorResult(type, message, addition) {
     return { error };
 }
 
+function headerValue(headers, name) {
+    return Object.entries(headers ?? {}).find(([key]) => key.toLowerCase() === name)?.[1];
+}
+
+function cooldownSeconds() {
+    return Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
+}
+
+function startCooldown(headers) {
+    const now = Date.now();
+    const value = String(headerValue(headers, 'retry-after') ?? '').trim();
+    let delay = DEFAULT_COOLDOWN_MS;
+    if (/^\d+$/.test(value)) {
+        const milliseconds = Number(value) * 1000;
+        if (Number.isSafeInteger(now + milliseconds)) delay = milliseconds;
+    } else if (/[a-z]{3}/i.test(value)) {
+        const date = Date.parse(value);
+        if (Number.isFinite(date)) delay = Math.max(0, date - now);
+    }
+    cooldownUntil = Math.max(cooldownUntil, now + delay);
+    return cooldownSeconds();
+}
+
 function failureReason(status, code, hasTranslationResponse) {
     if ((!status || status === 400) && code === 'invalid_content_type') {
         return ['api', 'DL 拒绝了请求格式'];
@@ -55,7 +83,7 @@ function failureReason(status, code, hasTranslationResponse) {
             return ['param', '原文太长，请分段翻译'];
         case 429:
         case 529:
-            return ['network', 'DL 请求过于频繁，请稍后重试'];
+            return ['network', 'DL 请求过于频繁'];
         case 456:
             return ['network', 'DL 已达到使用配额'];
         case 500:
@@ -98,9 +126,8 @@ function requestError(response) {
     if (status && status !== httpStatus) addition.status = status;
     if (code) addition.code = code;
     if (detail) addition.message = detail.trim().slice(0, 240);
-    const headers = response?.response?.headers ?? {};
-    const traceId = body?.traceId ?? Object.entries(headers)
-        .find(([name]) => name.toLowerCase() === 'x-trace-id')?.[1];
+    const headers = response?.response?.headers;
+    const traceId = body?.traceId ?? headerValue(headers, 'x-trace-id');
     if (typeof traceId === 'string') addition.traceId = traceId;
 
     const [type, message] = failureReason(status, code, httpStatus === 200 && !response.error);
@@ -109,11 +136,22 @@ function requestError(response) {
     if (code && code !== String(httpStatus)) labels.push(`DL ${code}`);
     if (!labels.length && status) labels.push(`DL ${status}`);
     const suffix = labels.length ? `（${labels.join('，')}）` : '';
-    return errorResult(type, `${message}${suffix}。`, addition);
+    let retry = '';
+    if (status === 429 || status === 529) {
+        const seconds = startCooldown(headers);
+        retry = seconds > 0 ? `请在 ${seconds} 秒后重试。` : '请稍后重试。';
+    }
+    return errorResult(type, `${message}${suffix}。${retry}`, addition);
 }
 
-function findChunkEnd(text, start) {
-    let end = Math.min(start + MAX_TEXT_LENGTH, text.length);
+function chunkLengthLimit() {
+    const value = Number($option.maxChunkLength);
+    if (!Number.isInteger(value) || value <= 0) return MAX_TEXT_LENGTH;
+    return Math.min(MAX_TEXT_LENGTH, Math.max(2, value));
+}
+
+function findChunkEnd(text, start, limit) {
+    let end = Math.min(start + limit, text.length);
     if (end === text.length) return { end, atSentenceBoundary: false };
     // Keep surrogate pairs intact at the length limit.
     if (/[\uD800-\uDBFF]/.test(text[end - 1]) && /[\uDC00-\uDFFF]/.test(text[end])) {
@@ -137,13 +175,13 @@ function findChunkEnd(text, start) {
     return { end: lineBreak ?? whitespace ?? end, atSentenceBoundary: false };
 }
 
-function splitText(text) {
-    if (text.length <= MAX_TEXT_LENGTH) return [{ text, separator: '' }];
+function splitText(text, limit) {
+    if (text.length <= limit) return [{ text, separator: '' }];
 
     const input = text.trim();
     const chunks = [];
     for (let start = 0; start < input.length;) {
-        const { end, atSentenceBoundary } = findChunkEnd(input, start);
+        const { end, atSentenceBoundary } = findChunkEnd(input, start, limit);
         // Save boundary whitespace for rejoining translated chunks.
         const chunk = input.slice(start, end).trimEnd();
         let next = end;
@@ -184,6 +222,29 @@ async function requestTranslation(text, source, target, cancelSignal) {
     return { translation };
 }
 
+function queuedTranslation(text, source, target, cancelSignal, isCancelled) {
+    // Share one request queue across translations in this plugin instance.
+    const pending = requestQueue.then(async () => {
+        if (isCancelled()) return;
+        const seconds = cooldownSeconds();
+        if (seconds > 0) return errorResult('network', `DL 正在限流冷却，请在 ${seconds} 秒后重试。`);
+
+        const delay = Math.min(nextRequestAt - Date.now(), MIN_REQUEST_INTERVAL_MS);
+        if (delay > 0) {
+            await new Promise(resolve => $timer.schedule({
+                interval: delay / 1000,
+                repeats: false,
+                handler: resolve,
+            }));
+        }
+        if (isCancelled()) return;
+        nextRequestAt = Date.now() + MIN_REQUEST_INTERVAL_MS;
+        return requestTranslation(text, source, target, cancelSignal);
+    }).catch(requestError);
+    requestQueue = pending.then(() => {}, () => {});
+    return pending;
+}
+
 async function translate(query) {
     const text = query.text;
     if (typeof text !== 'string' || !text.trim()) {
@@ -200,20 +261,22 @@ async function translate(query) {
         return query.onCompletion(errorResult('unsupportedLanguage', 'DL 不支持所选语言。'));
     }
 
-    const chunks = splitText(text);
+    const chunks = splitText(text, chunkLengthLimit());
     const multipart = chunks.length > 1;
     const spaceBetweenSentences = to !== 'ja' && !to.startsWith('zh-');
     const cancelSignal = query.cancelSignal;
     let cancelled = false;
-    const subscription = multipart ? cancelSignal?.subscribe?.(() => { cancelled = true; }) : undefined;
+    const subscription = cancelSignal?.subscribe?.(() => { cancelled = true; });
+    const isCancelled = () => cancelled;
     const output = [];
     let sourceCode;
 
     try {
         for (const [index, chunk] of chunks.entries()) {
             if (cancelled) break;
-            const { error, translation } = await requestTranslation(chunk.text, source, target, cancelSignal);
+            const response = await queuedTranslation(chunk.text, source, target, cancelSignal, isCancelled);
             if (cancelled) break;
+            const { error, translation } = response;
             if (error) {
                 if (multipart) error.message = `第 ${index + 1}/${chunks.length} 段翻译失败。${error.message}`;
                 return query.onCompletion({ error });

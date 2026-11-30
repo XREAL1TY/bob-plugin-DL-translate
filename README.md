@@ -14,7 +14,9 @@ Translate selected or typed text with DL directly in Bob. The plugin requires Bo
 2. In Bob, open **Preferences → Translation → Services**. Under **Text Translation**, click `+`, select **DL Translate**, then enable and save the service.
 3. Select or type text to translate it.
 
-Each request is limited to 1,500 UTF-16 code units. Longer text is split at sentence boundaries when possible, translated in order, and joined while preserving line breaks at the split points.
+Set **每段最大长度** in the DL Translate service settings to choose a split length from 2 to 1,500 UTF-16 code units. The default is 1,500. Longer text is split at sentence boundaries when possible and joined while preserving line breaks at the split points.
+
+Each plugin instance sends one request at a time and leaves at least one second between request starts. After a `429` or `529`, it pauses new requests for the server's `Retry-After` duration or 30 seconds if none is provided.
 
 The plugin uses DL's `oneshot-free` endpoint, which is outside the public developer API and may change. Errors show the HTTP status and DL error code when available. The plugin distinguishes rate limits from exhausted quotas.
 
