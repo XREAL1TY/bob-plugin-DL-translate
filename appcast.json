@@ -2,6 +2,14 @@
   "identifier": "xr.bob.dl.noapikey",
   "versions": [
     {
+      "version": "0.1.9",
+      "desc": "加入请求流量控制和限流冷却，支持自定义每段长度（最高 1500）。",
+      "sha256": "c3ba5ee241cdf4e902216b07ceca3820d943e19398e30065ab740b906eb96957",
+      "url": "https://github.com/XREAL1TY/bob-plugin-DL-translate/releases/download/v0.1.9/dl-translate-0.1.9.bobplugin",
+      "minBobVersion": "1.21.0",
+      "timestamp": 1796035220000
+    },
+    {
       "version": "0.1.8",
       "desc": "更新插件标识为 xr.bob.dl.noapikey。",
       "sha256": "791c68fd97598fca5e85fa273c9b0ede26c1b42ad2a1892669c08590081a098c",
